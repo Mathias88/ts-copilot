@@ -1,5 +1,55 @@
-from typing import List, Optional
-from pydantic import BaseModel, Field
+from typing import List, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
+
+SourceType = Literal["logs", "code", "monitoring", "runbook", "database", "otro"]
+SeverityLevel = Literal["low", "medium", "high", "critical"]
+ConfidenceLevel = Literal["low", "medium", "high"]
+
+_SOURCE_MAP = {
+    "log": "logs",
+    "logs": "logs",
+    "code": "code",
+    "monitor": "monitoring",
+    "monitoring": "monitoring",
+    "runbook": "runbook",
+    "rb": "runbook",
+    "database": "database",
+    "db": "database",
+    "otro": "otro",
+    "other": "otro",
+    "others": "otro",
+}
+
+_SEVERITY_MAP = {
+    "baja": "low",
+    "media": "medium",
+    "alta": "high",
+    "critica": "critical",
+    "crítica": "critical",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "critical": "critical",
+}
+
+_CONFIDENCE_MAP = {
+    "baja": "low",
+    "media": "medium",
+    "alta": "high",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+}
+
+
+def _normalize(value: str, mapping: dict[str, str]) -> str:
+    v = value.lower().strip()
+    if v in mapping:
+        return mapping[v]
+    for key, mapped in mapping.items():
+        if key in v:
+            return mapped
+    return v
 
 
 class ActionsRecommended(BaseModel):
@@ -19,6 +69,17 @@ class ServicesAffected(BaseModel):
     )
 
 
+class SourceUsed(BaseModel):
+    source: SourceType = Field(
+        description="Fuente de información utilizada. Valor exacto requerido: logs, code, monitoring, runbook, database, otro"
+    )
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def normalize_source(cls, v: str) -> str:
+        return _normalize(v, _SOURCE_MAP)
+
+
 class OpenQuestion(BaseModel):
     question: Optional[str] = Field(
         None, description="Pregunta abierta sobre el incidente"
@@ -31,9 +92,11 @@ class OpenQuestion(BaseModel):
 class IncidentDiagnosis(BaseModel):
     """Resultado estructurado del análisis de un incidente."""
 
-    severity: str = Field(description="Nivel de gravedad del incidente")
-    confidence_level: str = Field(
-        description="Nivel de confianza en las hipótesis del incidente"
+    severity: SeverityLevel = Field(
+        description="Nivel de gravedad. Valor exacto requerido: low, medium, high, critical"
+    )
+    confidence_level: ConfidenceLevel = Field(
+        description="Nivel de confianza en las hipótesis. Valor exacto requerido: low, medium, high"
     )
     type: Optional[str] = Field(None, description="Tipo de incidente")
     summary: Optional[str] = Field(None, description="Resumen del incidente")
@@ -48,10 +111,18 @@ class IncidentDiagnosis(BaseModel):
     )
     actions_recommended: List[ActionsRecommended]
     services_affected: List[ServicesAffected]
-    sources_used: str = Field(
-        description="Fuentes de información utilizadas para el análisis"
-    )
+    sources_used: List[SourceUsed]
     open_questions: List[OpenQuestion]
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def normalize_severity(cls, v: str) -> str:
+        return _normalize(v, _SEVERITY_MAP)
+
+    @field_validator("confidence_level", mode="before")
+    @classmethod
+    def normalize_confidence_level(cls, v: str) -> str:
+        return _normalize(v, _CONFIDENCE_MAP)
 
 
 class AnalyzeIncidentRequest(BaseModel):
