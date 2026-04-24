@@ -83,7 +83,7 @@ class SourceUsed(BaseModel):
         )
     )
     relevance_score: float = Field(
-        description="Puntuación de relevancia de la fuente para el análisis del incidente (0 a 1) con dos decimales de precisión"
+        description="Puntuación de relevancia de la fuente (0.0 a 1.0) respecto a las hipótesis planteadas."
     )
 
     @field_validator("source", mode="before")
