@@ -18,6 +18,9 @@ from langchain_core.rate_limiters import InMemoryRateLimiter
 
 
 _PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "incident_system.md"
+_DATADOG_PROMPT_PATH = (
+    Path(__file__).parent.parent / "prompts" / "datadog_agent_system.md"
+)
 
 
 def _build_system_message(platform: str) -> SystemMessage:
@@ -77,14 +80,41 @@ def datadog_get_throughput() -> str:
     return THROUGHPUT_RESPONSE
 
 
+@tool
+def datadog_agent(incident: str) -> str:
+    """Agente especializado en consultar métricas y logs de Datadog para diagnosticar incidentes."""
+    subagent = create_agent(
+        model=_model(),
+        tools=[
+            datadog_get_latency_percentiles,
+            datadog_get_error_rate,
+            datadog_get_throughput,
+        ],
+        system_prompt=SystemMessage(
+            content=[
+                {
+                    "type": "text",
+                    "text": _DATADOG_PROMPT_PATH.read_text(encoding="utf-8"),
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ]
+        ),
+    )
+
+    response = subagent.invoke(
+        {"messages": [{"role": "user", "content": incident}]},
+        config={"recursion_limit": 10},
+    )
+
+    return response["messages"][-1].content
+
+
 def _createAgent(platform: str, vector_store: Chroma):
     return create_agent(
         model=_model(),
         tools=[
             _make_retrieve_context_tool(vector_store),
-            datadog_get_latency_percentiles,
-            datadog_get_error_rate,
-            datadog_get_throughput,
+            datadog_agent,
         ],
         system_prompt=_build_system_message(platform),
         response_format=IncidentDiagnosis,
