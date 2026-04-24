@@ -6,7 +6,7 @@ from langchain_chroma import Chroma
 
 def execute(vector_store: Chroma) -> str:
     loader = TextLoader(
-        str(Path(__file__).parent.parent / "runbooks" / "runbook_001.txt"),
+        str(Path(__file__).parent.parent / "mocks" / "runbooks" / "runbook_001.txt"),
         encoding="utf-8",
     )
     runbook = loader.load()
