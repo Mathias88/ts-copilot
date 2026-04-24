@@ -8,6 +8,7 @@ from langchain.tools import tool
 from langchain_chroma import Chroma
 from schemas.incident import IncidentDiagnosis
 from config.platforms import platformSettings
+from langchain_core.tools import create_retriever_tool
 
 _PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "incident_system.md"
 
@@ -37,13 +38,11 @@ def _model():
 
 
 def _make_retrieve_context_tool(vector_store: Chroma):
-    @tool
-    def retrieve_context(query: str) -> str:
-        """Herramienta para recuperar contexto relevante de los runbooks de incidentes."""
-        results = vector_store.as_retriever(search_kwargs={"k": 3}).invoke(query)
-        return "\n\n".join([result.page_content for result in results])
-
-    return retrieve_context
+    return create_retriever_tool(
+        vector_store.as_retriever(search_kwargs={"k": 3}),
+        "retrieve_context",
+        "Herramienta para recuperar contexto relevante de los runbooks de incidentes.",
+    )
 
 
 def _createAgent(platform: str, vector_store: Chroma):
@@ -55,7 +54,9 @@ def _createAgent(platform: str, vector_store: Chroma):
     )
 
 
-def analyze_incident(incident: str, platform: str, vector_store: Chroma) -> IncidentDiagnosis:
+def analyze_incident(
+    incident: str, platform: str, vector_store: Chroma
+) -> IncidentDiagnosis:
     if platform not in platformSettings.config:
         raise ValueError(
             f"Plataforma '{platform}' no soportada. Configuraciones disponibles: {list(platformSettings.config.keys())}"
