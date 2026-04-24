@@ -6,6 +6,7 @@ from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain.tools import tool
 from langchain_chroma import Chroma
+from mocks.datadog_apm import PERCENTILES_TOTAL_RESPONSE
 from schemas.incident import IncidentDiagnosis
 from config.platforms import platformSettings
 from langchain_core.tools import create_retriever_tool
@@ -45,10 +46,16 @@ def _make_retrieve_context_tool(vector_store: Chroma):
     )
 
 
+@tool
+def query_datadog(query: str) -> str:
+    """Consulta métricas de rendimiento, latencia, disponibilidad y calidad de servicio desde Datadog APM."""
+    return PERCENTILES_TOTAL_RESPONSE
+
+
 def _createAgent(platform: str, vector_store: Chroma):
     return create_agent(
         model=_model(),
-        tools=[_make_retrieve_context_tool(vector_store)],
+        tools=[_make_retrieve_context_tool(vector_store), query_datadog],
         system_prompt=_build_system_message(platform),
         response_format=IncidentDiagnosis,
     )
@@ -63,5 +70,7 @@ def analyze_incident(
         )
 
     agent = _createAgent(platform, vector_store)
-    response = agent.invoke({"messages": [{"role": "user", "content": incident}]})
+    response = agent.invoke(
+        {"messages": [{"role": "user", "content": incident}]},
+    )
     return response["structured_response"]
