@@ -73,6 +73,18 @@ class SourceUsed(BaseModel):
     source: SourceType = Field(
         description="Fuente de información utilizada. Valor exacto requerido: logs, code, monitoring, runbook, database, otro"
     )
+    matched_section: str = Field(
+        description=(
+            "Título, ID o fragmento corto que identifica la sección específica de la fuente utilizada. "
+            "Ejemplos: 'INC-2025-012: heartbeat-runs filter bug', "
+            "'POST /loans — required body param: loan_amount', "
+            "'Error 422 — missing required fields'. "
+            "Debe ser suficientemente específico para localizar la sección sin ambigüedad."
+        )
+    )
+    relevance_score: float = Field(
+        description="Puntuación de relevancia de la fuente para el análisis del incidente (0 a 1) con dos decimales de precisión"
+    )
 
     @field_validator("source", mode="before")
     @classmethod
