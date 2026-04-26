@@ -1,6 +1,4 @@
-import os
 from pathlib import Path
-from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
 from langchain_core.messages import SystemMessage
 from langchain_core.prompts import ChatPromptTemplate
@@ -15,6 +13,7 @@ from schemas.incident import IncidentDiagnosis
 from config.platforms import platformSettings
 from langchain_core.tools import create_retriever_tool
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain.chat_models import init_chat_model
 
 
 _PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "incident_system.md"
@@ -41,15 +40,14 @@ def _build_system_message(platform: str) -> SystemMessage:
 
 def _model():
     rate_limiter = InMemoryRateLimiter(
-        requests_per_second=0.1,  # 1 request every 10s
-        check_every_n_seconds=0.1,  # Check every 100ms whether allowed to make a request
-        max_bucket_size=10,  # Controls the maximum burst size.
+        requests_per_second=0.1,
+        check_every_n_seconds=0.1,
+        max_bucket_size=10,
     )
 
-    return ChatOpenAI(
+    return init_chat_model(
         model="gpt-4o-mini",
         temperature=0.5,
-        openai_api_key=os.environ["OPENAI_API_KEY"],
         rate_limiter=rate_limiter,
     )
 
@@ -64,13 +62,13 @@ def _make_retrieve_context_tool(vector_store: Chroma):
 
 @tool
 def datadog_get_latency_percentiles() -> str:
-    """Obtiene percentiles de latencia (p75, p90, p95, p99) para un endpoint específico."""
+    """Obtiene percentiles de latencia (p75, p90, p95, p99) para un endpoint especifico."""
     return PERCENTILES_TOTAL_RESPONSE
 
 
 @tool
 def datadog_get_error_rate() -> str:
-    """Obtiene la tasa de errores y distribución de status codes para un endpoint."""
+    """Obtiene la tasa de errores y distribucion de status codes para un endpoint."""
     return ERROR_RATE_RESPONSE
 
 
@@ -80,10 +78,8 @@ def datadog_get_throughput() -> str:
     return THROUGHPUT_RESPONSE
 
 
-@tool
-def datadog_agent(incident: str) -> str:
-    """Agente especializado en consultar métricas y logs de Datadog para diagnosticar incidentes."""
-    subagent = create_agent(
+def _build_datadog_subagent():
+    return create_agent(
         model=_model(),
         tools=[
             datadog_get_latency_percentiles,
@@ -101,7 +97,14 @@ def datadog_agent(incident: str) -> str:
         ),
     )
 
-    response = subagent.invoke(
+
+@tool(
+    "call_datadog_agent",
+    description="Herramienta para consultar metricas y logs de Datadog a traves de un agente especializado.",
+)
+def call_datadog_agent(incident: str) -> str:
+    """Agente especializado en consultar metricas y logs de Datadog para diagnosticar incidentes."""
+    response = _build_datadog_subagent().invoke(
         {"messages": [{"role": "user", "content": incident}]},
         config={"recursion_limit": 10},
     )
@@ -114,7 +117,7 @@ def _createAgent(platform: str, vector_store: Chroma):
         model=_model(),
         tools=[
             _make_retrieve_context_tool(vector_store),
-            datadog_agent,
+            call_datadog_agent,
         ],
         system_prompt=_build_system_message(platform),
         response_format=IncidentDiagnosis,
