@@ -11,7 +11,7 @@ def execute(vector_store: Chroma) -> str:
     )
     runbook = loader.load()
     splits = RecursiveCharacterTextSplitter(
-        chunk_size=500, chunk_overlap=0
+        chunk_size=500, chunk_overlap=50
     ).split_documents(runbook)
     vector_store.add_documents(documents=splits)
     return "Runbooks indexados correctamente."

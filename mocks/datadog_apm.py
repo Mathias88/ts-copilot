@@ -157,7 +157,8 @@ THROUGHPUT_RESPONSE: dict = {
 
 # ---------------------------------------------------------------------------
 # Respuesta 2: totales de percentiles en la ventana completa
-# Simula compute=[{pc75,total}, {pc90,total}, {pc95,total}, {pc99,total}, {max,total}]
+# Claves descriptivas para que el LLM pueda interpretar los valores sin ambigüedad.
+# Duraciones en nanosegundos (dividir por 1_000_000 para obtener ms, por 1_000_000_000 para s).
 # ---------------------------------------------------------------------------
 PERCENTILES_TOTAL_RESPONSE: dict = {
     "data": [
@@ -169,11 +170,11 @@ PERCENTILES_TOTAL_RESPONSE: dict = {
                     "env": "production",
                 },
                 "computes": {
-                    "c0": 4_780_000_000,  # pc75
-                    "c1": 5_100_000_000,  # pc90
-                    "c2": 5_380_000_000,  # pc95
-                    "c3": 6_200_000_000,  # pc99
-                    "c4": 9_210_000_000,  # max
+                    "p75_ns": 4_780_000_000,   # 4.78 s
+                    "p90_ns": 5_100_000_000,   # 5.10 s
+                    "p95_ns": 5_380_000_000,   # 5.38 s
+                    "p99_ns": 6_200_000_000,   # 6.20 s
+                    "max_ns": 9_210_000_000,   # 9.21 s
                 },
             },
             "id": "paperclip-api|GET /orders|production",
