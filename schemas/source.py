@@ -1,12 +1,9 @@
 from pydantic import BaseModel, Field
-from typing import List
-from schemas.incident import SourceUsed
+from typing import Optional
 
 
-class Source(BaseModel):
-    name: str = Field(description="Nombre de la fuente de información")
-    type: SourceUsed
-
-
-class SourceList(BaseModel):
-    sources: List[Source] = Field(description="Lista de fuentes de información")
+class IndexSourceRequest(BaseModel):
+    source: Optional[str] = Field(
+        default=None,
+        description="Nombre del archivo a indexar desde mocks/runbooks/. Si no se especifica, se usa runbook_001.txt",
+    )

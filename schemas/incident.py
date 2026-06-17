@@ -139,7 +139,8 @@ class IncidentDiagnosis(BaseModel):
 
 class AnalyzeIncidentRequest(BaseModel):
     incident: str = Field(
-        description="Descripción del incidente, ticket, logs u otra fuente"
+        description="Descripción del incidente, ticket, logs u otra fuente",
+        min_length=10,
     )
     platform: str = Field(
         default="paperclip",

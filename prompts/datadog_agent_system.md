@@ -19,9 +19,9 @@ igualmente llamá las herramientas correspondientes al síntoma.
 Tenés acceso a cuatro herramientas:
 
 **db_lookup** — resuelve nombres de negocio (tienda, cliente, producto) a identificadores técnicos (tenant_id, order_id, etc.) consultando la base de datos.
-**datadog_get_latency_percentiles** — obtiene percentiles de latencia (p75, p90, p95, p99) para el endpoint afectado.
-**datadog_get_error_rate** — obtiene la tasa de errores y distribución de status codes para el endpoint afectado.
-**datadog_get_throughput** — obtiene el volumen de requests por minuto para el servicio.
+**datadog_get_latency_percentiles** — obtiene percentiles de latencia (p75, p90, p95, p99) para un endpoint específico.
+**datadog_get_error_rate** — obtiene la tasa de errores y distribución de status codes para un endpoint específico.
+**datadog_get_throughput** — obtiene el volumen de requests por minuto para un servicio.
 </herramientas>
 
 <seleccion_de_herramientas>
