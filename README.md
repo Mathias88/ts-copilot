@@ -13,6 +13,8 @@ Built as a learning project to explore production patterns for agentic AI system
 - [Key Design Decisions](#key-design-decisions)
 - [Evals](#evals)
 - [Running the Project](#running-the-project)
+- [License](#license)
+- [Technical Overview](docs/technical-overview.md) — agent architecture and generative AI concepts catalogue
 
 ---
 
@@ -36,22 +38,22 @@ The response is always a validated Pydantic object — predictable enough to dri
 POST /incident/analyze
         │
         ▼
-┌─────────────────────────────────────────────────────────┐
-│                   Orchestrator Agent                     │
-│  (LangGraph ReAct loop, structured output, max 25 steps) │
-│                                                         │
-│  System prompt: routing rules + evidence calibration    │
-│  Output schema: IncidentDiagnosis (Pydantic)            │
-└──────────┬──────────────────┬──────────────────┬────────┘
-           │                  │                  │
-           ▼                  ▼                  ▼
-   retrieve_context    call_datadog_agent  call_database_agent
-   (ChromaDB RAG)      (Datadog subagent)  (SQL subagent)
-           │                  │                  │
-    Runbook chunks      APM metrics:        Natural language
-    embedded with       · latency p75-p99   → SQL → results
-    text-embedding-     · error rates       on mocks/MySaaS.db
-    3-large             · throughput
+┌───────────────────────────────────────────────────────────────────────┐
+│                           Orchestrator Agent                          │
+│        (LangChain ReAct loop, structured output, max 10 steps)        │
+│                                                                       │
+│          System prompt: evidence calibration + stop condition         │
+│              Output schema: IncidentDiagnosis (Pydantic)              │
+└───────────────────────┬───────────────────────┬───────────────────────┘
+            │                       │                       │
+            ▼                       ▼                       ▼
+  call_knowledge_agent     call_datadog_agent      call_database_agent
+     (ChromaDB RAG)        (Datadog subagent)        (SQL subagent)
+            │                       │                       │
+     Runbook chunks           APM metrics:          Natural language
+      embedded with         · latency p75-p99        → SQL → results
+     text-embedding-          · error rates        on mocks/MySaaS.db
+         3-large              · throughput
 ```
 
 ### Components
@@ -59,12 +61,12 @@ POST /incident/analyze
 | Layer | Technology | Purpose |
 | ----- | ---------- | ------- |
 | API | FastAPI | REST endpoint, request validation |
-| Orchestrator | LangGraph (`create_agent`) | ReAct loop, tool dispatch, structured output |
-| Knowledge base | ChromaDB + `text-embedding-3-large` | Runbook retrieval (RAG) |
-| Datadog subagent | LangGraph + 4 tools | APM metrics, business name → tenant ID resolution |
-| Database subagent | LangChain SQL Agent (`SQLDatabaseToolkit`) | Natural language queries against SaaS DB |
-| LLM | `init_chat_model` (provider-agnostic) | GPT-4o-mini default, switchable via env |
-| Output schema | Pydantic `IncidentDiagnosis` | Enforced structured response |
+| Orchestrator | LangChain | ReAct loop, tool dispatch, structured output |
+| Knowledge base | ChromaDB + `text-embedding-3-large` | Runbook/knowledge-base lookup (RAG) |
+| Datadog subagent | Datadog Agent + 4 tools | APM metrics, business name → tenant ID resolution |
+| Database subagent | SQL Agent | Natural language queries against SaaS DB |
+| LLM | provider-agnostic | GPT-4o-mini default, switchable via env |
+| Output schema | Pydantic | Enforced structured response |
 
 ### Output Schema
 
@@ -107,36 +109,41 @@ Fine-tuning would bake knowledge into weights (expensive, slow to update) and pr
 
 ### Why Agent-to-Agent (A2A)?
 
-The system uses two specialized subagents instead of giving all tools directly to the orchestrator:
+The system uses three specialized subagents instead of giving all tools directly to the orchestrator — but the main reason isn't isolation, it's **pluggability**. Every subagent registers behind a `Skill` in `agents/registry.py` (`datadog-metrics`, `database-evidence`, `knowledge-base`), and the orchestrator never imports a subagent by name — it just asks the registry "who provides this skill?" (`all_skill_ids()` + `capability()` in `agents/orchestrator.py`). That indirection is what lets the same orchestrator adapt to whatever stack a given company actually runs, without touching orchestrator code:
+
+- A company on **New Relic instead of Datadog** would register a different agent behind the metrics skill, not rewrite the orchestrator.
+- A company using **Grafana + Loggly** instead of an APM vendor would do the same for logs/metrics.
+- A company with **only internal documentation** and no APM or queryable database would simply never register those skills — `build_orchestrator` skips any skill with no registered capability (`except ValueError: continue`) instead of failing, so the orchestrator just binds fewer tools and reasons from whatever evidence sources actually exist.
+
+`agents/datadog_agent.py` already proves this concept end-to-end today: the `datadog-metrics` skill has two interchangeable implementations (`mock` and `mcp`, picked via `DATADOG_AGENT_VARIANT`) behind the exact same skill interface — the orchestrator's code doesn't change at all when swapping one for the other.
+
+On top of that pluggability, each subagent also gets a narrow, focused responsibility:
 
 **Datadog subagent** has its own focused prompt: *"return metric data only, no diagnosis."* It also handles business name resolution internally (`db_lookup`) so the orchestrator never needs to know a tenant's numeric ID. If the Datadog subagent errors or times out, the orchestrator catches it and continues — the failure is isolated.
 
 **Database subagent** wraps `SQLDatabaseToolkit` which inspects the schema before querying. Giving raw SQL tools to the orchestrator would require it to manage schema discovery on top of incident reasoning — too much in one context.
 
+**Knowledge subagent** searches runbooks, postmortems, and internal documentation via RAG over ChromaDB, returning cited fragments — not a diagnosis — so the orchestrator decides how much weight that evidence deserves.
+
 The subagent boundary enforces **separation of concerns**: the orchestrator reasons about *what evidence to gather*; the subagents handle *how to gather it*.
 
-### Why explicit tool routing in the system prompt?
+### Why no explicit tool routing in the system prompt anymore?
 
-Without routing rules, the agent often called all three tools for every incident. The system prompt encodes routing as explicit `if/else` rules:
+Earlier versions encoded routing as hand-written `if/else` rules in the system prompt ("performance issue → Datadog first, then runbooks..."). That coupled the orchestrator's prompt to specific tool names and incident categories — the opposite of what an Agent Card catalog is for. The routing block was removed; tool selection now relies on each tool's own description (sourced from `Skill.description` in the AgentCard catalog, see `agents/registry.py`) plus the LLM's own judgment.
 
-- Performance/latency/availability → Datadog first, then runbooks, optionally DB
-- Data inconsistency → DB first, then runbooks
-- Single tenant failing all operations → DB first to check account status (suspended accounts aren't bugs)
-- Everything else → runbooks only
-
-This cut unnecessary tool calls by ~60% in practice and prevented the `GraphRecursionError` that appeared on billing queries where the agent looped between DB and Datadog indefinitely.
+The orchestrator currently binds **all** registered skills unconditionally (`all_skill_ids()` in `agents/orchestrator.py`) rather than filtering by incident content — not because filtering wasn't tried, but because validating it exposed real problems (missing tools due to imperfect matching, no recovery path) that don't pay for themselves at 3 skills.
 
 ### Why a stop condition in the prompt?
 
-LangGraph's ReAct loop keeps calling tools until the model produces a final response. Without a stop condition, the agent would call tools repeatedly looking for certainty that doesn't exist in the data. The prompt includes:
+LangChain's ReAct loop keeps calling tools until the model produces a final response. Without a stop condition, the agent would call tools repeatedly looking for certainty that doesn't exist in the data. The prompt's `<uso_de_herramientas>` section includes an explicit closing rule:
 
-> *"Once you have results from each required tool (even partial or inconclusive), produce the structured response immediately. Remaining uncertainty goes in `open_questions`, not in more tool calls."*
+> *"El número máximo de llamadas a herramientas en este turno es igual al número de herramientas disponibles. En cuanto llamaste a cada una una vez (o decidiste que ninguna aplica), dejá de llamar herramientas y producí la respuesta estructurada inmediatamente."*
 
-This was the fix for `GraphRecursionError` — the agent hit the 20-step limit on ambiguous incidents. After adding the stop condition, the recursion limit became irrelevant in practice.
+This is the fix for `GraphRecursionError` (recursion limit: 10, see `config/settings.py`) — it reappeared when the old routing block (which had its own stop condition baked in) was removed, and was fixed by making this rule explicit and generic instead of tied to specific tool names. Validated against both Mistral and GPT-4o-mini with zero recursion errors across the full eval suite.
 
 ### Why structured output via Pydantic?
 
-`create_agent(..., response_format=IncidentDiagnosis)` uses LangGraph's built-in structured output mode, which enforces the schema at the framework level — not just in the prompt. Benefits:
+`create_agent(..., response_format=IncidentDiagnosis)` uses LangChain's built-in structured output mode, which enforces the schema at the framework level — not just in the prompt. Benefits:
 
 - The API response is always valid and typed — no parsing errors downstream
 - `field_validator` normalizes LLM output (accepts "alta", "high", "ALTA" → `"high"`)
@@ -205,9 +212,15 @@ Running the eval suite against the first version of the agent revealed 3 real bu
 
 | Bug | Symptom in eval | Fix |
 | --- | --------------- | --- |
-| **GraphRecursionError on billing queries** | eval-007 crashed — agent looped between DB and Datadog | Added explicit stop condition to system prompt; increased recursion limit to 25 |
+| **GraphRecursionError on billing queries** | eval-007 crashed — agent looped between DB and Datadog | Added explicit stop condition to system prompt |
 | **Confidence inflation on ambiguous incidents** | eval-008 returned `high` confidence despite multi-service random failures with no known cause | Added exception rule: "if the incident explicitly describes random, intermittent, multi-service failures with no known cause, maximum confidence is `medium`" |
 | **Weak hypothesis on exclusionary evidence** | eval-001 didn't call out Stripe specifically when PayPal was working fine | Added "exclusionary evidence" rule: "if the incident states failures occur exclusively with one gateway while another works, the hypothesis must identify that gateway as the cause" |
+
+A 4th instance of the same recursion bug resurfaced later, after removing the
+if/else routing block described above — this time under adversarial
+prompt-injection inputs, against Mistral specifically. Fixed the same way:
+an explicit, generic stop condition (not tied to specific tool names) in
+`<uso_de_herramientas>`.
 
 ### Running Evals
 
@@ -227,9 +240,14 @@ The cache (`SQLiteCache`) means re-running the same cases after a code change on
 ### Current Score
 
 ```text
-tests/unit/           37/37 passed   (deterministic, ~3s)
-tests/evals/          47/47 passed   (~5 min, cached)
+tests/unit/ + tests/adversarial/    63/63 passed    (deterministic, mocked LLM, ~3s)
+tests/evals/ (80 total) vs GPT-4o-mini    71/80 passed   (~40 min, real API calls)
+tests/evals/ (80 total) vs Mistral        58/80 passed   (~40 min, real API calls)
 ```
+
+Remaining failures are LLM-judgment gaps (hypothesis scoring, source
+documentation under empty-data fallbacks), not structural bugs — none
+reproduce `GraphRecursionError`.
 
 ---
 
@@ -336,21 +354,37 @@ No code changes required. `init_chat_model` handles provider routing.
 ## Project Structure
 
 ```text
-├── main.py                          # FastAPI app entrypoint
+├── main.py                          # FastAPI app entrypoint (uvicorn main:app)
+├── run.py                           # Dev runner: uvicorn with scoped reload_dirs
 ├── routers/
 │   ├── incident.py                  # POST /incident/analyze
 │   └── source.py                    # POST /sources/ (add runbooks)
 ├── controllers/
-│   └── analyze_incident_controller.py  # Agent construction + execution
+│   ├── analyze_incident_controller.py  # Input validation + execute() entrypoint
+│   └── post_source_controller.py    # Runbook indexing entrypoint
+├── agents/
+│   ├── registry.py                  # In-memory A2A-style discovery (AgentCard/register/resolve)
+│   ├── llm.py                       # Shared model/rate-limiter/system-content helpers
+│   ├── orchestrator.py              # Orchestrator agent construction
+│   ├── datadog_agent.py             # Datadog subagent (mock + mcp variants) + call_datadog_agent tool
+│   ├── database_agent.py            # call_database_agent tool
+│   └── knowledge_agent.py           # RAG subagent (runbooks) + call_knowledge_agent tool
 ├── schemas/
 │   ├── incident.py                  # IncidentDiagnosis + validators
 │   └── source.py                    # IndexSourceRequest
 ├── clients/
 │   ├── datadog.py                   # DatadogClient protocol + MockDatadogClient
+│   ├── datadog_mcp.py                # Loads tools from the real Datadog MCP server (HTTP)
 │   └── database.py                  # SQLDatabaseClient (natural language → SQL)
+├── security/
+│   └── sql_validator.py             # SELECT-only allowlist guard in front of the SQL subagent
+├── monitoring/
+│   └── cost_tracker.py              # Per-request token/cost accounting callback
 ├── prompts/
 │   ├── incident_system.md           # Orchestrator system prompt (routing + evidence rules)
-│   └── datadog_agent_system.md      # Datadog subagent system prompt
+│   ├── datadog_agent_system.md      # Datadog subagent system prompt (mock variant)
+│   ├── datadog_agent_mcp_system.md  # Datadog subagent system prompt (real MCP variant)
+│   └── knowledge_agent_system.md    # Knowledge base subagent system prompt
 ├── config/
 │   ├── settings.py                  # Pydantic Settings (env vars)
 │   ├── chroma.py                    # ChromaDB vector store setup
@@ -358,18 +392,26 @@ No code changes required. `init_chat_model` handles provider routing.
 ├── mocks/
 │   ├── MySaaS.db                    # Seeded SQLite database
 │   ├── seed_db.py                   # Database seed script
-│   └── datadog_apm.py               # Pre-recorded Datadog mock responses
+│   ├── datadog_apm.py               # Pre-recorded Datadog mock responses
+│   └── runbooks/                    # Source runbooks indexed into ChromaDB
+├── docs/
+│   └── technical-overview.md        # Agent architecture & GenAI concepts catalogue
 ├── tests/
-│   ├── unit/                        # Fast deterministic tests (37 tests)
-│   │   ├── test_input_validation.py
-│   │   ├── test_pipeline_stability.py
-│   │   └── test_tool_registration.py
-│   └── evals/                       # Quality evals with LLM-as-judge (47 tests)
-│       ├── conftest.py              # GPT-4o-mini + SQLiteCache setup
-│       └── test_hypothesis_accuracy.py
-├── tests/fixtures/
-│   └── eval_dataset.json            # 10 eval cases with ground truth hypotheses
+│   ├── unit/                        # Fast deterministic tests, mocked LLM
+│   ├── adversarial/                 # Robustness tests: injection, edge cases, fallbacks
+│   ├── evals/                       # Quality evals with LLM-as-judge (real API calls)
+│   ├── fixtures/                    # Eval dataset + adversarial input fixtures
+│   └── conftest.py                  # Shared mocks: fake embeddings, mock_agent_for
+├── conftest.py                       # Root pytest config
 ├── .chroma/                         # Persisted ChromaDB vector store
 ├── Makefile                         # make test / make evals
 └── pytest.ini                       # Test config + markers
 ```
+
+---
+
+## License
+
+[PolyForm Noncommercial License 1.0.0](LICENSE) — free to use, modify, and
+share for any noncommercial purpose. Commercial use requires a separate
+agreement with the copyright holder.
