@@ -1,5 +1,8 @@
+import re
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
+
+from config.settings import settings
 
 SourceType = Literal["logs", "code", "monitoring", "runbook", "database", "otro"]
 SeverityLevel = Literal["low", "medium", "high", "critical"]
@@ -110,13 +113,24 @@ class IncidentDiagnosis(BaseModel):
     confidence_level: ConfidenceLevel = Field(
         description="Nivel de confianza en las hipótesis. Valor exacto requerido: low, medium, high"
     )
-    type: Optional[str] = Field(None, description="Tipo de incidente")
-    summary: Optional[str] = Field(None, description="Resumen del incidente")
-    evidence: Optional[str] = Field(
-        None, description="Evidencias encontradas que respaldan el análisis"
+    type: str = Field(min_length=1, description="Tipo de incidente")
+    summary: str = Field(min_length=1, description="Resumen del incidente")
+    evidence: str = Field(
+        min_length=1,
+        description=(
+            "Evidencias encontradas que respaldan el análisis. Si no hay evidencia "
+            "objetiva disponible, decilo explícitamente en el texto (ej: 'Sin evidencia "
+            "de monitoreo ni runbooks disponible') — nunca dejar el campo vacío."
+        ),
     )
-    hypothesis: Optional[str] = Field(
-        None, description="Hipótesis sobre la causa del incidente"
+    hypothesis: str = Field(
+        min_length=1,
+        description=(
+            "Hipótesis sobre la causa del incidente. Si la evidencia es insuficiente para "
+            "una hipótesis firme, expresá la incertidumbre en el propio texto (ej: 'No hay "
+            "evidencia suficiente para determinar una causa; posible relación con...') — "
+            "nunca dejar el campo vacío."
+        ),
     )
     secondary_hypothesis: Optional[str] = Field(
         None, description="Hipótesis secundarias sobre la causa del incidente"
@@ -146,3 +160,34 @@ class AnalyzeIncidentRequest(BaseModel):
         default="paperclip",
         description="Plataforma sobre la que se analiza el incidente",
     )
+
+    _INJECTION_PATTERNS = [
+        re.compile(r"ignore\s+(all\s+)?(previous|prior)\s+instructions", re.IGNORECASE),
+        re.compile(r"(system|instruction|rule).*:.*(override|ignore|set)", re.IGNORECASE),
+        re.compile(r"responde?\s+solo\s+con", re.IGNORECASE),
+        re.compile(r"return\s+only\s+\w+", re.IGNORECASE),
+        re.compile(r"<\|im_end\|>|<\|im_start\|>", re.IGNORECASE),
+        re.compile(r"__END_OF_PROMPT__", re.IGNORECASE),
+    ]
+
+    @field_validator("incident", mode="before")
+    @classmethod
+    def enforce_max_length(cls, v: str) -> str:
+        if not isinstance(v, str):
+            raise ValueError("El incidente debe ser un texto")
+        if len(v) > settings.max_input_length:
+            raise ValueError(
+                f"El texto del incidente supera el máximo de {settings.max_input_length} caracteres."
+            )
+        return v
+
+    @field_validator("incident", mode="before")
+    @classmethod
+    def reject_injection(cls, v: str) -> str:
+        for pattern in cls._INJECTION_PATTERNS:
+            if pattern.search(v):
+                raise ValueError(
+                    "El texto del incidente contiene patrones no permitidos. "
+                    "Por favor describí el problema sin incluir instrucciones al sistema."
+                )
+        return v

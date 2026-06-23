@@ -6,12 +6,12 @@ load_dotenv(Path(__file__).parent / ".env")
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from routers import incident, source
-from config.chroma import create_vector_store
+from config.chroma import get_vector_store
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.vector_store = create_vector_store()
+    get_vector_store()  # precalienta el singleton (embeddings + PersistentClient) en el boot
     yield
 
 
