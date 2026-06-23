@@ -1,6 +1,6 @@
+from functools import lru_cache
 from pathlib import Path
 import chromadb
-from fastapi import Request
 from langchain_chroma import Chroma
 from langchain_openai import OpenAIEmbeddings
 
@@ -17,5 +17,7 @@ def create_vector_store() -> Chroma:
     )
 
 
-def get_vector_store(request: Request) -> Chroma:
-    return request.app.state.vector_store
+@lru_cache(maxsize=1)
+def get_vector_store() -> Chroma:
+    """Singleton compartido por toda la app — evita reabrir el PersistentClient por request."""
+    return create_vector_store()
