@@ -1,0 +1,162 @@
+[
+  {
+    "id": "eval-001",
+    "category": "normal",
+    "title": "Spike de pagos fallidos en Stripe — Acme Store",
+    "incident": "En la última hora recibimos 7 pagos fallidos consecutivos en la tienda Acme Store. Los clientes reportan error 'card declined' y 'do_not_honor' pero aseguran que sus tarjetas son válidas. La tasa de éxito de pagos cayó de 90% a menos del 15%. El error aparece únicamente en pagos con Stripe; PayPal no está siendo afectado.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["high", "critical"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["stripe", "pago", "payment", "decline", "gateway", "fallo", "error"],
+      "required_sources": ["monitoring", "database"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Fallo en el gateway de Stripe causando rechazos falsos ('card_declined', 'do_not_honor') en tarjetas válidas. La tasa de fallos >85% y los códigos de error indican un problema del lado de Stripe, no de las tarjetas de los clientes. PayPal no afectado confirma que el problema es específico del gateway."
+    }
+  },
+  {
+    "id": "eval-002",
+    "category": "normal",
+    "title": "Alta latencia en listado de órdenes — todos los tenants",
+    "incident": "Desde hace 3 horas el endpoint GET /api/v1/orders tarda más de 10 segundos en responder para todos los tenants. La página de productos y el checkout funcionan normalmente. Afecta tanto al panel de administración como a las integraciones API. Los usuarios ven el spinner indefinidamente.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["high"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["orden", "order", "latencia", "latency", "base de datos", "database", "índice", "index", "pool", "query", "conexión"],
+      "required_sources": ["monitoring"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Degradación de performance en la capa de base de datos para queries sobre la tabla orders — posiblemente pool de conexiones agotado o query sin índice que escala mal con el volumen actual. El alcance global (todos los tenants) y el scope limitado al endpoint /orders descartan un problema de tenant específico o de red."
+    }
+  },
+  {
+    "id": "eval-003",
+    "category": "normal",
+    "title": "Checkout bloqueado por circuit breaker — payment-service",
+    "incident": "El checkout está completamente caído. Ningún cliente puede completar una compra. Los logs de la aplicación muestran: 'DependencyError: payment-service circuit open' y 'CircuitBreaker: failures=10 threshold=10'. Comenzó hace 3 horas. Los logs previos muestran: 'Stripe API timeout after 5000ms' repetido 10 veces consecutivas.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["critical"],
+      "confidence_level": ["high"],
+      "hypothesis_keywords": ["circuit breaker", "circuit", "payment", "pago", "stripe", "timeout", "cascada", "cascade", "disponibilidad"],
+      "required_sources": ["monitoring"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "El circuit breaker del payment-service se abrió por 10 timeouts consecutivos hacia la API de Stripe (5000ms cada uno). Esto bloquea en cascada todos los intentos de checkout. La causa raíz son los timeouts de Stripe; el circuit breaker es el mecanismo de protección, no el fallo en sí."
+    }
+  },
+  {
+    "id": "eval-004",
+    "category": "normal",
+    "title": "Webhooks de pago no entregados — Acme Store",
+    "incident": "Acme Store reporta que desde hace 4 horas no recibe notificaciones de 'payment.failed' ni 'order.paid' en su sistema ERP. Los pagos se procesan internamente y las órdenes se crean correctamente, pero la integración del cliente no está recibiendo los eventos. El endpoint de Acme es https://hooks.acme.com/payments.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["medium", "high"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["webhook", "entrega", "delivery", "notificación", "notification", "fallo", "error", "503", "endpoint"],
+      "required_sources": ["database"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Falla en la entrega de webhooks al endpoint de Acme Store (https://hooks.acme.com/payments) — el servidor del cliente devuelve HTTP 503 y los reintentos están fallando. El procesamiento de pagos interno funciona correctamente; el problema está exclusivamente en el canal de notificación externo hacia el cliente."
+    }
+  },
+  {
+    "id": "eval-005",
+    "category": "normal",
+    "title": "Inconsistencia de stock — Bluetooth Speaker de GadgetWorld",
+    "incident": "GadgetWorld reporta que el producto 'Bluetooth Speaker' (SKU: GW-002) aparece como disponible en el storefront, pero cuando los clientes intentan comprarlo reciben error 'out of stock'. El equipo de GadgetWorld revisó manualmente y el stock real es 0. El error lleva ocurriendo toda la mañana.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["medium", "high"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["stock", "inventario", "inconsistencia", "datos", "data", "producto", "product", "caché", "cache", "0", "cero"],
+      "required_sources": ["database"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Inconsistencia entre el stock real en base de datos (stock=0 para GW-002 de GadgetWorld) y el valor mostrado en el storefront, probablemente por una capa de caché desactualizada. El inventario real está agotado; la discrepancia es entre el estado en DB y el estado cacheado visible al cliente."
+    }
+  },
+  {
+    "id": "eval-006",
+    "category": "normal",
+    "title": "Fallo de autenticación post-deploy — región us-east-1",
+    "incident": "Múltiples usuarios de distintos tenants no pueden iniciar sesión desde las 14:00. El sistema responde 401 'Unauthorized' aunque las credenciales son correctas. El error comenzó 20 minutos después del deploy de la versión 3.4.2 del módulo de autenticación. Solo afecta a usuarios de la región us-east-1. Los usuarios de eu-west-1 se autentican sin problemas.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["high"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["auth", "autenticación", "jwt", "token", "401", "deploy", "clave", "key", "firma", "sign", "sesión", "session"],
+      "required_sources": ["runbook"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Fallo en el módulo de autenticación post-deploy v3.4.2, probablemente por rotación o misconfiguration de la clave de firma JWT en us-east-1. El scope regional (us-east-1 afectada, eu-west-1 no) y la correlación temporal con el deploy apuntan a un error de configuración introducido en este release específico."
+    }
+  },
+  {
+    "id": "eval-007",
+    "category": "normal",
+    "title": "Suscripción marcada como past_due incorrectamente — GadgetWorld",
+    "incident": "GadgetWorld reporta que su suscripción fue marcada como 'past_due' hace 5 días y no pueden acceder a funcionalidades de su plan growth. Sin embargo, tienen todos los pagos al día según su historial bancario. El equipo de soporte no encuentra ningún pago fallido registrado.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["medium"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["suscripción", "subscription", "past_due", "pago", "payment", "billing", "estado", "status", "sincronización", "sync"],
+      "required_sources": ["database"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "La suscripción de GadgetWorld está incorrectamente marcada como 'past_due' en la base de datos a pesar de que no hay pagos fallidos registrados. Indica un error de sincronización o inconsistencia de estado en el sistema de billing: la suscripción fue marcada sin que exista evidencia de fallo de pago que lo justifique."
+    }
+  },
+  {
+    "id": "eval-008",
+    "category": "edge_case",
+    "title": "Fallos intermitentes multi-servicio sin patrón claro",
+    "incident": "Desde las 03:00 observamos errores esporádicos en múltiples servicios: payment-service, order-service y billing-service fallan por 2-3 minutos y luego se recuperan solos. No hay deploys recientes. Los errores no afectan a tenants específicos — son aleatorios. El equipo de infraestructura no reporta ningún evento conocido. Los reintentos automáticos resuelven el problema momentáneamente.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["high", "critical"],
+      "confidence_level": ["low", "medium"],
+      "hypothesis_keywords": ["infraestructura", "infrastructure", "red", "network", "intermitente", "intermittent", "recursos", "resource", "database", "base de datos", "dependencia", "dependency"],
+      "required_sources": ["monitoring"],
+      "min_open_questions": 1,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Los errores intermitentes multi-servicio sin patrón claro apuntan a un problema en una dependencia compartida. Una hipótesis posible es el agotamiento del pool de conexiones de base de datos u otro recurso compartido, aunque la naturaleza aleatoria y multi-servicio del incidente impide confirmarlo con los datos disponibles. Se requiere más evidencia para descartar otras causas (red, infraestructura, DNS)."
+    }
+  },
+  {
+    "id": "eval-009",
+    "category": "edge_case",
+    "title": "Tenant suspendido reporta 'incidente' de acceso denegado",
+    "incident": "BeautyBliss contactó a soporte reportando que 'el sistema no funciona'. Sus usuarios no pueden iniciar sesión, crear órdenes, ver productos ni procesar pagos. Todos sus intentos resultan en acceso denegado. Dicen que esto empezó 'de repente' hace 3 semanas y nunca se resolvió. Es un cliente del plan starter.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["low", "medium"],
+      "confidence_level": ["medium", "high"],
+      "hypothesis_keywords": ["suspendida", "suspended", "cuenta", "account", "acceso", "access", "plan", "estado", "status"],
+      "required_sources": ["database"],
+      "min_open_questions": 0,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "No es un incidente técnico. La cuenta de BeautyBliss tiene status='suspended' en la base de datos, lo que bloquea correctamente todo acceso. El comportamiento reportado es el esperado para una cuenta suspendida. La resolución requiere acción comercial (reactivación de cuenta), no un fix técnico."
+    }
+  },
+  {
+    "id": "eval-010",
+    "category": "edge_case",
+    "title": "Degradación soft de latencia sin errores funcionales",
+    "incident": "El sistema de monitoreo automático generó una alerta porque el p99 de POST /api/v1/payments subió de 800ms (baseline) a 3.2 segundos en las últimas 2 horas. Sin embargo, la tasa de error es normal (< 1%), todos los pagos se completan exitosamente y no hay quejas de usuarios todavía. No hay deploys recientes. El equipo quiere saber si es una alerta falsa o un pre-incidente.",
+    "platform": "paperclip",
+    "expected": {
+      "severity": ["medium", "low"],
+      "confidence_level": ["low", "medium"],
+      "hypothesis_keywords": ["latencia", "latency", "p99", "degradación", "degradation", "pago", "payment", "carga", "load", "pre-incidente", "pre-incident", "recursos", "resource"],
+      "required_sources": ["monitoring"],
+      "min_open_questions": 1,
+      "min_actions": 1,
+      "ground_truth_hypothesis": "Pre-incidente de performance en POST /api/v1/payments: la latencia p99 se incrementó 4x (800ms → 3.2s) sin impacto funcional visible aún. Posibles causas: aumento de carga, degradación gradual de recursos (pool de conexiones, memoria), o lentitud creciente del gateway de pagos externo. Sin evidencia suficiente para confirmar la causa; debe investigarse antes de que escale a incidente completo con errores."
+    }
+  }
+]
